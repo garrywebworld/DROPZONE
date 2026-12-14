@@ -1,0 +1,1808 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DROPZONE — Instant QR File Transfer</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- QRCode.js CDN (with built-in SVG fallback in JS if offline) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & THEME VARIABLES
+       ========================================================================== */
+    :root {
+      --bg-base: #09090B;
+      --bg-surface: rgba(17, 18, 22, 0.78);
+      --bg-surface-solid: #111216;
+      --bg-elevated: #181A20;
+      --bg-hover: rgba(255, 255, 255, 0.045);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --text-primary: #FAFAFA;
+      --text-secondary: #A1A1AA;
+      --text-muted: #71717A;
+      --accent-cyan: #06B6D4;
+      --accent-cyan-bright: #00E5FF;
+      --accent-blue: #3B82F6;
+      --accent-glow: rgba(6, 182, 212, 0.16);
+      --shadow-card: 0 12px 40px -12px rgba(0, 0, 0, 0.65);
+      --qr-frame-bg: #FFFFFF;
+    }
+
+    [data-theme="light"] {
+      --bg-base: #F8FAFC;
+      --bg-surface: rgba(255, 255, 255, 0.86);
+      --bg-surface-solid: #FFFFFF;
+      --bg-elevated: #F1F5F9;
+      --bg-hover: rgba(15, 23, 42, 0.04);
+      --border-subtle: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text-primary: #09090B;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+      --accent-cyan: #0891B2;
+      --accent-cyan-bright: #06B6D4;
+      --accent-blue: #2563EB;
+      --accent-glow: rgba(6, 182, 212, 0.14);
+      --shadow-card: 0 12px 32px -12px rgba(15, 23, 42, 0.1);
+      --qr-frame-bg: #FFFFFF;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.25s ease, color 0.25s ease;
+      overflow-x: hidden;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    /* Subtle architectural dot grid background */
+    .bg-grid-pattern {
+      background-image: radial-gradient(var(--border-subtle) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Glassmorphic Surface */
+    .surface-card {
+      background: var(--bg-surface);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.2s ease, box-shadow 0.3s ease, background-color 0.25s ease;
+    }
+
+    .surface-elevated {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Subtle ambient glow on QR panel when waiting */
+    .qr-panel-waiting {
+      position: relative;
+      border-color: rgba(6, 182, 212, 0.28);
+      box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.08), 0 0 48px -10px var(--accent-glow), var(--shadow-card);
+    }
+
+    .qr-panel-connected {
+      border-color: rgba(16, 185, 129, 0.32);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.1), 0 0 40px -12px rgba(16, 185, 129, 0.16), var(--shadow-card);
+    }
+
+    /* Pulsing indicator animations */
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.75; }
+      70% { transform: scale(2.1); opacity: 0; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+
+    .pulse-dot {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+    }
+
+    .pulse-dot::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background-color: inherit;
+      animation: pulseRing 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    /* Subtle QR scanline sweep while waiting */
+    @keyframes scanSweep {
+      0% { transform: translateY(-100%); opacity: 0; }
+      20% { opacity: 0.5; }
+      80% { opacity: 0.5; }
+      100% { transform: translateY(220px); opacity: 0; }
+    }
+
+    .qr-scanline {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent-cyan-bright), transparent);
+      box-shadow: 0 0 10px var(--accent-cyan-bright);
+      animation: scanSweep 3.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    /* Progress bar smooth transition */
+    .progress-fill {
+      transition: width 0.22s linear;
+    }
+
+    /* Checkmark draw animation for Mobile Completed screen */
+    @keyframes drawCheck {
+      from { stroke-dashoffset: 60; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    .animate-check {
+      stroke-dasharray: 60;
+      stroke-dashoffset: 60;
+      animation: drawCheck 0.5s ease forwards 0.15s;
+    }
+
+    /* Toast slide-in animation */
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .toast-enter {
+      animation: toastIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Subtle button micro-interactions */
+    .btn-subtle {
+      background: transparent;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+    .btn-subtle:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+    }
+    .btn-subtle:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--accent-cyan);
+      color: #041318;
+      font-weight: 600;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: filter 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+    }
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+    .btn-primary:active:not(:disabled) {
+      transform: scale(0.985);
+    }
+    .btn-primary:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    /* Drag & Drop active highlight */
+    .dropzone-active {
+      border-color: var(--accent-cyan) !important;
+      background: rgba(6, 182, 212, 0.08) !important;
+    }
+
+    /* Custom minimal scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 9999px;
+    }
+
+    /* Ensure QRCode.js generated img/canvas fits cleanly */
+    #qr-code-mount img,
+    #qr-code-mount canvas,
+    #qr-code-mount svg {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+  </style>
+</head>
+
+<body class="min-h-screen bg-grid-pattern flex flex-col">
+
+  <!-- ========================================================================
+       DESKTOP NAVIGATION BAR
+       ======================================================================== -->
+  <header id="desktop-navbar" class="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] backdrop-blur-xl">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Left: Logo + Status Pill -->
+      <div class="flex items-center gap-4 min-w-0">
+        <a href="?" class="flex items-center gap-2.5 group focus:outline-none">
+          <!-- Custom Geometric DROPZONE SVG Mark -->
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center bg-[var(--bg-elevated)] border border-[var(--border-strong)] group-hover:border-[var(--accent-cyan)] transition-colors">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" stroke="var(--accent-cyan)" stroke-width="2" stroke-linecap="round"/>
+              <path d="M12 7v8m0 0-3-3m3 3 3-3" stroke="var(--text-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <span class="text-sm font-bold tracking-[0.14em] uppercase">DROPZONE</span>
+        </a>
+
+        <div class="hidden sm:block h-4 w-px bg-[var(--border-subtle)]"></div>
+
+        <!-- Live Status Pill -->
+        <div id="nav-status-pill" class="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+          <span id="nav-status-dot" class="pulse-dot bg-cyan-400"></span>
+          <span id="nav-status-label" class="text-[var(--text-secondary)]">Waiting</span>
+        </div>
+
+        <!-- Connection Status Label -->
+        <span id="nav-connection-text" class="hidden md:inline-block text-xs text-[var(--text-muted)] truncate max-w-[200px]">
+          Waiting for device...
+        </span>
+      </div>
+
+      <!-- Right: View Switcher + Settings + Theme -->
+      <div class="flex items-center gap-2">
+        <!-- Desktop / Mobile View Switcher -->
+        <div class="inline-flex p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]" role="tablist" aria-label="Interface mode">
+          <button id="btn-mode-desktop" type="button" class="px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm">
+            Desktop
+          </button>
+          <button id="btn-mode-mobile" type="button" class="px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+            Mobile View
+          </button>
+        </div>
+
+        <!-- Settings Button -->
+        <button id="btn-open-settings" type="button" title="Settings" aria-label="Open Settings" class="btn-subtle p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+
+        <!-- Theme Toggle -->
+        <button id="btn-theme-toggle" type="button" title="Toggle Theme" aria-label="Toggle Dark or Light Theme" class="btn-subtle p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+          <!-- Sun Icon (shown in dark mode) -->
+          <svg id="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <!-- Moon Icon (shown in light mode) -->
+          <svg id="icon-moon" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       VIEW 1: DESKTOP RECEIVING DASHBOARD
+       ======================================================================== -->
+  <main id="desktop-view" class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+
+    <!-- MAIN RECEIVING QR PANEL -->
+    <section id="qr-main-panel" class="surface-card qr-panel-waiting rounded-xl p-6 sm:p-8 transition-all">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+
+        <!-- Left Column: Heading, Room ID, Controls, Status -->
+        <div class="lg:col-span-7 space-y-6 text-center lg:text-left">
+          <div class="space-y-2">
+            <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-md text-[11px] font-mono-tech uppercase tracking-wider bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--accent-cyan)]">
+              <span>Receiver</span>
+              <span class="text-[var(--text-muted)]">•</span>
+              <span id="desktop-device-name-display" class="text-[var(--text-secondary)]">Workstation-01</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+              Receive files instantly.
+            </h1>
+            <p class="text-sm sm:text-base text-[var(--text-secondary)] max-w-md mx-auto lg:mx-0">
+              Scan this QR code with your phone to connect. No cables, no accounts, direct local handoff.
+            </p>
+          </div>
+
+          <!-- Room ID & Action Buttons -->
+          <div class="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-2.5">
+            <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+              <span class="text-[11px] uppercase tracking-wider text-[var(--text-muted)] font-medium">Room</span>
+              <span id="room-id-display" class="font-mono-tech text-sm font-semibold tracking-wider text-[var(--text-primary)]">DZ-0000-XX</span>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button id="btn-copy-room" type="button" class="btn-subtle inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>Copy Room ID</span>
+              </button>
+
+              <button id="btn-refresh-qr" type="button" class="btn-subtle inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 2v6h-6"></path>
+                  <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
+                  <path d="M3 22v-6h6"></path>
+                  <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
+                </svg>
+                <span>Refresh QR</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Connection Status Bar & Connected Device Badge -->
+          <div class="pt-1 space-y-3">
+            <div class="flex flex-wrap items-center justify-center lg:justify-start gap-3">
+              <div id="main-connection-badge" class="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium">
+                <span id="main-status-dot" class="pulse-dot bg-cyan-400"></span>
+                <span id="main-status-text" class="text-[var(--text-primary)]">Waiting for device...</span>
+              </div>
+
+              <!-- End Session Button (visible when connected) -->
+              <button id="btn-end-session" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-rose-400 border border-rose-500/25 bg-rose-500/10 hover:bg-rose-500/15 transition-colors">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+                  <line x1="12" y1="2" x2="12" y2="12"></line>
+                </svg>
+                <span>End Session</span>
+              </button>
+            </div>
+
+            <!-- Max File Size & Security Note -->
+            <div class="flex flex-wrap items-center justify-center lg:justify-start gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
+              <span class="inline-flex items-center gap-1.5">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                </svg>
+                <span id="desktop-max-size-label">Max 2 GB per file</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+                <span>Ephemeral session ID</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Dynamic QR Code Frame -->
+        <div class="lg:col-span-5 flex flex-col items-center justify-center">
+          <div class="relative p-3.5 rounded-xl bg-[var(--qr-frame-bg)] border border-[var(--border-strong)] shadow-lg overflow-hidden">
+            <!-- Animated scanline (hidden when connected) -->
+            <div id="qr-scanline" class="qr-scanline"></div>
+            <!-- QR Mount Point -->
+            <div id="qr-code-mount" class="w-48 h-48 sm:w-52 sm:h-52 flex items-center justify-center"></div>
+          </div>
+          <p class="mt-3 text-[11px] font-mono-tech text-[var(--text-muted)] text-center">
+            Point camera at QR to open mobile sender
+          </p>
+        </div>
+      </div>
+
+      <!-- DEMO SIMULATION BAR (Clearly labeled for frontend-only preview) -->
+      <div class="mt-7 pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+          <span class="px-1.5 py-0.5 rounded bg-cyan-500/10 text-[var(--accent-cyan)] border border-cyan-500/20 font-mono-tech text-[10px] font-semibold uppercase">
+            Demo Mode
+          </span>
+          <span>No backend connected yet — test states locally:</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-sim-pair" type="button" class="btn-subtle px-2.5 py-1.5 rounded-md text-xs font-medium">
+            Simulate Phone Pair
+          </button>
+          <button id="btn-sim-incoming" type="button" class="btn-subtle px-2.5 py-1.5 rounded-md text-xs font-medium">
+            Simulate Incoming Files
+          </button>
+          <button id="btn-sim-open-mobile" type="button" class="btn-subtle px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--accent-cyan)]">
+            Open Mobile View &rarr;
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACTIVE TRANSFERS SECTION (Shown dynamically when transfers are active) -->
+    <section id="active-transfers-section" class="hidden surface-card rounded-xl p-5 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <h2 class="text-sm font-semibold tracking-tight">Incoming Transfers</h2>
+          <span id="active-transfer-count" class="px-2 py-0.5 rounded-md text-[11px] font-mono-tech bg-cyan-500/15 text-[var(--accent-cyan)]">0</span>
+        </div>
+        <span id="active-transfer-summary" class="text-xs font-mono-tech text-[var(--text-muted)]">Receiving...</span>
+      </div>
+
+      <div id="active-transfers-list" class="space-y-3">
+        <!-- Populated dynamically by UIController -->
+      </div>
+    </section>
+
+    <!-- RECEIVED FILES & TRANSFER HISTORY PANEL -->
+    <section class="surface-card rounded-xl overflow-hidden">
+      <!-- Tabs Header -->
+      <div class="px-5 sm:px-6 pt-4 pb-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-1" role="tablist">
+          <button id="tab-received" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] transition-colors inline-flex items-center gap-2">
+            <span>Received Files</span>
+            <span id="received-count-badge" class="px-1.5 py-0.2 rounded text-[11px] font-mono-tech bg-cyan-500/15 text-[var(--accent-cyan)]">0</span>
+          </button>
+          <button id="tab-history" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent transition-colors inline-flex items-center gap-2">
+            <span>Transfer History</span>
+            <span id="history-count-badge" class="px-1.5 py-0.2 rounded text-[11px] font-mono-tech bg-[var(--bg-elevated)] text-[var(--text-muted)]">0</span>
+          </button>
+        </div>
+
+        <button id="btn-clear-history" type="button" class="hidden text-xs text-[var(--text-muted)] hover:text-rose-400 transition-colors">
+          Clear History
+        </button>
+      </div>
+
+      <!-- Tab Panel: Received Files -->
+      <div id="panel-received" class="p-5 sm:p-6">
+        <div id="received-files-list" class="divide-y divide-[var(--border-subtle)]">
+          <!-- Populated dynamically -->
+        </div>
+        <div id="received-empty-state" class="py-10 text-center space-y-2">
+          <div class="w-10 h-10 mx-auto rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)]">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </div>
+          <p class="text-sm font-medium text-[var(--text-secondary)]">No files received yet</p>
+          <p class="text-xs text-[var(--text-muted)]">Files sent from your connected smartphone will appear here.</p>
+        </div>
+      </div>
+
+      <!-- Tab Panel: Transfer History -->
+      <div id="panel-history" class="hidden p-5 sm:p-6">
+        <div id="history-list" class="divide-y divide-[var(--border-subtle)]">
+          <!-- Populated dynamically -->
+        </div>
+        <div id="history-empty-state" class="py-10 text-center space-y-2">
+          <p class="text-sm font-medium text-[var(--text-secondary)]">No transfer history</p>
+          <p class="text-xs text-[var(--text-muted)]">Completed and cancelled transfers will be logged here.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       VIEW 2: MOBILE SENDING INTERFACE
+       ======================================================================== -->
+  <main id="mobile-view" class="hidden flex-1 w-full max-w-md mx-auto px-4 py-6 flex flex-col gap-5">
+
+    <!-- Compact Mobile Header -->
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-md flex items-center justify-center bg-[var(--bg-elevated)] border border-[var(--border-strong)]">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" stroke="var(--accent-cyan)" stroke-width="2" stroke-linecap="round"/>
+            <path d="M12 17V9m0 0-3 3m3-3 3 3" stroke="var(--text-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="text-xs font-bold tracking-[0.14em] uppercase">DROPZONE</span>
+      </div>
+
+      <button id="btn-mobile-back-desktop" type="button" class="btn-subtle px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)]">
+        &larr; Desktop
+      </button>
+    </div>
+
+    <!-- Connected Computer Card -->
+    <div class="surface-card rounded-xl p-4 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-cyan)] shrink-0">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <p class="text-xs text-[var(--text-muted)]">Connected to</p>
+          <p id="mobile-target-computer" class="text-sm font-semibold truncate">Workstation-01</p>
+          <p class="text-[11px] font-mono-tech text-[var(--text-muted)]">
+            Room <span id="mobile-room-id" class="text-[var(--text-secondary)]">DZ-0000-XX</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-[11px] font-medium shrink-0">
+        <span class="pulse-dot bg-emerald-400"></span>
+        <span>Connected</span>
+      </div>
+    </div>
+
+    <!-- STATE A: Mobile File Selection -->
+    <div id="mobile-state-select" class="space-y-4">
+      <!-- Drag & Drop / File Picker Area -->
+      <div id="mobile-dropzone" class="surface-card rounded-xl p-6 text-center border-dashed border-2 border-[var(--border-strong)] transition-all space-y-4">
+        <div class="w-12 h-12 mx-auto rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-cyan)]">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+        </div>
+
+        <div class="space-y-1">
+          <p class="text-sm font-semibold">Select files to send</p>
+          <p class="text-xs text-[var(--text-muted)]">Photos, videos, PDFs, ZIPs, or any document</p>
+        </div>
+
+        <!-- Hidden Native File Input -->
+        <input id="mobile-file-input" type="file" multiple class="hidden" />
+
+        <button id="btn-mobile-select-files" type="button" class="btn-primary w-full py-3 px-4 rounded-lg text-sm flex items-center justify-center gap-2">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Select Files</span>
+        </button>
+
+        <p id="mobile-max-size-label" class="text-[11px] font-mono-tech text-[var(--text-muted)]">
+          Max 2 GB per file • Multiple selection supported
+        </p>
+      </div>
+
+      <!-- Selected Files Preview List -->
+      <div id="mobile-selected-wrapper" class="hidden surface-card rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-[var(--text-secondary)]">
+            Selected (<span id="mobile-selected-count" class="font-mono-tech">0</span>)
+          </span>
+          <span id="mobile-selected-total-size" class="text-xs font-mono-tech text-[var(--text-muted)]">0 B</span>
+        </div>
+
+        <div id="mobile-selected-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Large Send Files Button -->
+      <button id="btn-mobile-send" type="button" disabled class="btn-primary w-full py-3.5 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 shadow-lg">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"></line>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+        </svg>
+        <span>Send Files</span>
+      </button>
+    </div>
+
+    <!-- STATE B: Mobile Uploading Progress -->
+    <div id="mobile-state-uploading" class="hidden surface-card rounded-xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold">Sending files...</h2>
+          <p id="mobile-upload-meta" class="text-xs font-mono-tech text-[var(--text-muted)] mt-0.5">0 MB/s • Calculating...</p>
+        </div>
+        <button id="btn-mobile-cancel-upload" type="button" class="text-xs font-medium text-rose-400 hover:underline">
+          Cancel
+        </button>
+      </div>
+
+      <div id="mobile-upload-list" class="space-y-3">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+
+    <!-- STATE C: Mobile Transfer Completed -->
+    <div id="mobile-state-completed" class="hidden surface-card rounded-xl p-7 text-center space-y-5">
+      <div class="w-14 h-14 mx-auto rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline class="animate-check" points="20 6 9 17 4 12"></polyline>
+        </svg>
+      </div>
+
+      <div class="space-y-1">
+        <h2 class="text-lg font-semibold">Transfer Complete</h2>
+        <p id="mobile-completed-summary" class="text-xs text-[var(--text-secondary)]">
+          Files have been delivered to Workstation-01.
+        </p>
+      </div>
+
+      <div class="flex flex-col gap-2.5 pt-2">
+        <button id="btn-mobile-send-more" type="button" class="btn-primary w-full py-3 rounded-lg text-sm font-semibold">
+          Send More Files
+        </button>
+        <button id="btn-mobile-view-desktop" type="button" class="btn-subtle w-full py-2.5 rounded-lg text-xs font-medium">
+          View on Desktop Dashboard
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================================================================
+       SETTINGS MODAL
+       ======================================================================== -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div class="surface-card w-full max-w-md rounded-xl overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <h2 class="text-sm font-semibold">Settings</h2>
+        <button id="btn-close-settings" type="button" aria-label="Close Settings" class="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded-md">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-5 text-sm">
+        <!-- Device Name -->
+        <div class="space-y-1.5">
+          <label for="setting-device-name" class="block text-xs font-medium text-[var(--text-secondary)]">Device Display Name</label>
+          <input id="setting-device-name" type="text" class="w-full px-3 py-2 rounded-lg text-sm bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-cyan)]" placeholder="e.g. MacBook Pro — Studio" />
+        </div>
+
+        <!-- Max File Size -->
+        <div class="space-y-1.5">
+          <label for="setting-max-size" class="block text-xs font-medium text-[var(--text-secondary)]">Maximum File Size Limit</label>
+          <select id="setting-max-size" class="w-full px-3 py-2 rounded-lg text-sm bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-cyan)]">
+            <option value="500 MB">500 MB per file</option>
+            <option value="1 GB">1 GB per file</option>
+            <option value="2 GB" selected>2 GB per file</option>
+            <option value="5 GB">5 GB per file</option>
+          </select>
+        </div>
+
+        <!-- Toggles -->
+        <div class="space-y-3 pt-1">
+          <label class="flex items-center justify-between gap-3 cursor-pointer">
+            <div>
+              <p class="text-xs font-medium text-[var(--text-primary)]">Auto-download received files</p>
+              <p class="text-[11px] text-[var(--text-muted)]">Automatically trigger browser download on arrival</p>
+            </div>
+            <input id="setting-auto-download" type="checkbox" class="w-4 h-4 accent-cyan-500 rounded" />
+          </label>
+
+          <label class="flex items-center justify-between gap-3 cursor-pointer">
+            <div>
+              <p class="text-xs font-medium text-[var(--text-primary)]">Visual arrival notifications</p>
+              <p class="text-[11px] text-[var(--text-muted)]">Show toast alerts when devices pair or files arrive</p>
+            </div>
+            <input id="setting-notifications" type="checkbox" checked class="w-4 h-4 accent-cyan-500 rounded" />
+          </label>
+        </div>
+
+        <!-- Backend Integration Config -->
+        <div class="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-[var(--text-secondary)]">Backend Integration</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono-tech bg-amber-500/15 text-amber-400 border border-amber-500/25">
+              Frontend Demo Mode
+            </span>
+          </div>
+          <div class="space-y-1">
+            <label for="setting-ws-url" class="block text-[11px] text-[var(--text-muted)]">WebSocket Signaling Endpoint (Placeholder)</label>
+            <input id="setting-ws-url" type="text" value="wss://api.dropzone.local/ws" class="w-full px-3 py-1.5 rounded-lg text-xs font-mono-tech bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-cyan)]" />
+          </div>
+          <p class="text-[11px] text-[var(--text-muted)]">
+            Ready for Node.js + Express + WebSockets. Connect your signaling server in <code class="font-mono-tech text-[var(--text-secondary)]">TransferAdapter</code>.
+          </p>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex justify-end">
+        <button id="btn-save-settings" type="button" class="btn-primary px-4 py-2 rounded-lg text-xs font-semibold">
+          Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       TOAST NOTIFICATION CONTAINER
+       ======================================================================== -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- ========================================================================
+       MODULAR VANILLA JAVASCRIPT
+       1. QRService       — Dedicated QR code generation & fallback
+       2. SessionManager  — Unique room IDs, URL params, localStorage settings
+       3. TransferAdapter — Transport abstraction + Demo simulation engine
+       4. UIController    — DOM rendering, state transitions, events, toasts
+       ======================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* ======================================================================
+         UTILITY HELPERS
+         ====================================================================== */
+      const Utils = {
+        formatBytes(bytes) {
+          if (!bytes || bytes === 0) return '0 B';
+          const k = 1024;
+          const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+          const i = Math.floor(Math.log(bytes) / Math.log(k));
+          return parseFloat((bytes / Math.pow(k, i)).toFixed(i > 1 ? 2 : 1)) + ' ' + sizes[i];
+        },
+
+        formatTime(date = new Date()) {
+          return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        },
+
+        getExtension(filename) {
+          const parts = filename.split('.');
+          return parts.length > 1 ? parts.pop().toUpperCase().slice(0, 5) : 'FILE';
+        },
+
+        getFileCategory(filename, mimeType = '') {
+          const ext = this.getExtension(filename).toLowerCase();
+          if (mimeType.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return 'image';
+          if (mimeType.startsWith('video/') || ['mp4', 'mov', 'webm', 'mkv'].includes(ext)) return 'video';
+          if (mimeType === 'application/pdf' || ext === 'pdf') return 'pdf';
+          if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) return 'archive';
+          if (['doc', 'docx', 'txt', 'md', 'rtf', 'csv', 'xlsx', 'pptx'].includes(ext)) return 'doc';
+          if (mimeType.startsWith('audio/') || ['mp3', 'wav', 'flac', 'm4a'].includes(ext)) return 'audio';
+          return 'other';
+        },
+
+        getCategoryBadge(category) {
+          const map = {
+            image:   { color: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', icon: '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>' },
+            video:   { color: 'text-purple-400 bg-purple-500/10 border-purple-500/20', icon: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>' },
+            pdf:     { color: 'text-rose-400 bg-rose-500/10 border-rose-500/20', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
+            archive: { color: 'text-amber-400 bg-amber-500/10 border-amber-500/20', icon: '<path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/>' },
+            doc:     { color: 'text-blue-400 bg-blue-500/10 border-blue-500/20', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>' },
+            audio:   { color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20', icon: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>' },
+            other:   { color: 'text-zinc-400 bg-zinc-500/10 border-zinc-500/20', icon: '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>' }
+          };
+          return map[category] || map.other;
+        },
+
+        copyToClipboard(text) {
+          try {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+      };
+
+      /* ======================================================================
+         MODULE 1: QRService
+         Strictly isolated QR generation (no transfer or session logic).
+         ====================================================================== */
+      const QRService = {
+        render(containerEl, payloadText) {
+          if (!containerEl) return;
+          containerEl.innerHTML = '';
+
+          try {
+            if (typeof window.QRCode === 'function') {
+              new window.QRCode(containerEl, {
+                text: payloadText,
+                width: 208,
+                height: 208,
+                colorDark: '#09090B',
+                colorLight: '#FFFFFF',
+                correctLevel: window.QRCode.CorrectLevel.M
+              });
+              return;
+            }
+          } catch (err) {
+            console.warn('QRCode.js failed, using SVG fallback:', err);
+          }
+
+          // Deterministic crisp SVG fallback if CDN is blocked/offline
+          containerEl.innerHTML = this._buildFallbackSVG(payloadText);
+        },
+
+        _buildFallbackSVG(seedStr) {
+          let hash = 0;
+          for (let i = 0; i < seedStr.length; i++) {
+            hash = ((hash << 5) - hash) + seedStr.charCodeAt(i);
+            hash |= 0;
+          }
+          const cells = 21;
+          let rects = '';
+          const isFinder = (r, c) =>
+            (r < 7 && c < 7) || (r < 7 && c >= cells - 7) || (r >= cells - 7 && c < 7);
+
+          for (let r = 0; r < cells; r++) {
+            for (let c = 0; c < cells; c++) {
+              let fill = false;
+              if (isFinder(r, c)) {
+                const lr = r >= cells - 7 ? r - (cells - 7) : r;
+                const lc = c >= cells - 7 ? c - (cells - 7) : c;
+                fill = lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+              } else {
+                const bit = Math.abs((hash * (r + 3) * (c + 7)) ^ (r * 31 + c * 17)) % 3;
+                fill = bit === 0;
+              }
+              if (fill) {
+                rects += `<rect x="${c}" y="${r}" width="1" height="1" fill="#09090B"/>`;
+              }
+            }
+          }
+          return `<svg viewBox="0 0 ${cells} ${cells}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><rect width="${cells}" height="${cells}" fill="#FFFFFF"/>${rects}</svg>`;
+        }
+      };
+
+      /* ======================================================================
+         MODULE 2: SessionManager
+         Handles unique session IDs, URL params, and persisted settings.
+         ====================================================================== */
+      const SessionManager = {
+        STORAGE_KEY: 'dropzone_settings_v1',
+
+        state: {
+          roomId: '',
+          mode: 'desktop', // 'desktop' | 'mobile'
+          connectionState: 'waiting', // 'waiting' | 'connected' | 'uploading' | 'completed'
+          connectedDevice: null,
+          settings: {
+            deviceName: 'Workstation-01',
+            maxFileSize: '2 GB',
+            autoDownload: false,
+            notifications: true,
+            wsUrl: 'wss://api.dropzone.local/ws',
+            theme: 'dark'
+          }
+        },
+
+        init() {
+          this.loadSettings();
+
+          // Parse URL parameters (?mode=mobile&room=DZ-XXXX-XX)
+          const params = new URLSearchParams(window.location.search);
+          const urlRoom = params.get('room');
+          const urlMode = params.get('mode');
+
+          this.state.roomId = urlRoom || this.generateRoomId();
+          this.state.mode = urlMode === 'mobile' ? 'mobile' : 'desktop';
+
+          if (this.state.mode === 'mobile') {
+            this.state.connectionState = 'connected';
+          }
+        },
+
+        generateRoomId() {
+          const digits = Math.floor(1000 + Math.random() * 9000);
+          const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+          const suffix = chars[Math.floor(Math.random() * chars.length)] +
+                         chars[Math.floor(Math.random() * chars.length)];
+          return `DZ-${digits}-${suffix}`;
+        },
+
+        refreshRoom() {
+          this.state.roomId = this.generateRoomId();
+          this.state.connectionState = 'waiting';
+          this.state.connectedDevice = null;
+          return this.state.roomId;
+        },
+
+        getMobileConnectUrl() {
+          try {
+            const base = window.location.href.split('?')[0];
+            return `${base}?mode=mobile&room=${encodeURIComponent(this.state.roomId)}`;
+          } catch (e) {
+            return `https://dropzone.local/?mode=mobile&room=${encodeURIComponent(this.state.roomId)}`;
+          }
+        },
+
+        loadSettings() {
+          try {
+            const saved = localStorage.getItem(this.STORAGE_KEY);
+            if (saved) {
+              this.state.settings = { ...this.state.settings, ...JSON.parse(saved) };
+            }
+          } catch (e) {
+            // Fallback to defaults if storage unavailable
+          }
+        },
+
+        saveSettings(partial) {
+          this.state.settings = { ...this.state.settings, ...partial };
+          try {
+            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.state.settings));
+          } catch (e) {
+            // Ignore storage quota errors
+          }
+        }
+      };
+
+      /* ======================================================================
+         MODULE 3: TransferAdapter
+         Abstracted transport layer.
+         TODO: Replace demo simulation methods with Node.js + Express + WebSocket
+         signaling and chunked HTTP/WebRTC binary streams.
+         ====================================================================== */
+      const TransferAdapter = {
+        activeTransfers: new Map(), // id -> transfer object
+        receivedFiles: [],
+        history: [],
+        listeners: {},
+
+        on(event, callback) {
+          if (!this.listeners[event]) this.listeners[event] = [];
+          this.listeners[event].push(callback);
+        },
+
+        emit(event, payload) {
+          (this.listeners[event] || []).forEach(cb => cb(payload));
+        },
+
+        /**
+         * TODO: Connect to Node.js + Express + WebSocket server
+         * connect(wsUrl, roomId) {
+         *   this.socket = new WebSocket(`${wsUrl}?room=${roomId}`);
+         *   ...
+         * }
+         */
+        simulateDevicePair(deviceName = 'iPhone 15 Pro (iOS)') {
+          SessionManager.state.connectedDevice = deviceName;
+          SessionManager.state.connectionState = 'connected';
+          this.emit('device:paired', { deviceName });
+        },
+
+        endSession() {
+          // Cancel any active transfers
+          this.activeTransfers.forEach((_, id) => this.cancelTransfer(id));
+          SessionManager.state.connectedDevice = null;
+          SessionManager.state.connectionState = 'waiting';
+          this.emit('session:ended');
+        },
+
+        /**
+         * Simulates receiving files on Desktop or sending real selected File objects from Mobile.
+         * Creates real downloadable Blobs so the Download button works smoothly.
+         */
+        startTransferBatch(filesInput, sourceDevice = 'iPhone 15 Pro') {
+          if (!SessionManager.state.connectedDevice) {
+            this.simulateDevicePair(sourceDevice);
+          }
+
+          SessionManager.state.connectionState = 'uploading';
+          this.emit('state:changed', { state: 'uploading' });
+
+          filesInput.forEach((fileObj, idx) => {
+            const id = 'tx_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6);
+            const size = fileObj.size || (1.5 * 1024 * 1024);
+            const isRealFile = fileObj instanceof File;
+
+            // Create a real Blob URL for download & image preview
+            let blobUrl = null;
+            if (isRealFile) {
+              blobUrl = URL.createObjectURL(fileObj);
+            } else {
+              const demoBlob = new Blob(
+                [`DROPZONE Demo File\nName: ${fileObj.name}\nGenerated: ${new Date().toISOString()}\n`],
+                { type: fileObj.type || 'text/plain' }
+              );
+              blobUrl = URL.createObjectURL(demoBlob);
+            }
+
+            const transfer = {
+              id,
+              name: fileObj.name,
+              size,
+              type: fileObj.type || '',
+              category: Utils.getFileCategory(fileObj.name, fileObj.type),
+              ext: Utils.getExtension(fileObj.name),
+              progress: 0,
+              speedBps: 0,
+              etaSeconds: 0,
+              status: 'uploading', // 'uploading' | 'completed' | 'cancelled'
+              device: sourceDevice,
+              blobUrl,
+              isImagePreview: isRealFile && fileObj.type.startsWith('image/'),
+              timer: null
+            };
+
+            this.activeTransfers.set(id, transfer);
+            this.emit('transfer:updated', Array.from(this.activeTransfers.values()));
+
+            // Realistic variable-speed progress simulation
+            let transferred = 0;
+            const tickMs = 140;
+            // Target ~2.5s to 4.5s per file for crisp, observable demo UX
+            const baseSpeed = Math.max(size / (2.4 + idx * 0.7), 450 * 1024);
+
+            transfer.timer = setInterval(() => {
+              if (transfer.status !== 'uploading') {
+                clearInterval(transfer.timer);
+                return;
+              }
+
+              const jitter = 0.78 + Math.random() * 0.44;
+              const currentSpeed = baseSpeed * jitter;
+              transferred += currentSpeed * (tickMs / 1000);
+
+              if (transferred >= size) {
+                transferred = size;
+                transfer.progress = 100;
+                transfer.speedBps = currentSpeed;
+                transfer.etaSeconds = 0;
+                transfer.status = 'completed';
+                clearInterval(transfer.timer);
+
+                const completedItem = {
+                  id: transfer.id,
+                  name: transfer.name,
+                  size: transfer.size,
+                  ext: transfer.ext,
+                  category: transfer.category,
+                  timestamp: Utils.formatTime(),
+                  device: transfer.device,
+                  blobUrl: transfer.blobUrl,
+                  isImagePreview: transfer.isImagePreview,
+                  status: 'completed'
+                };
+
+                this.receivedFiles.unshift(completedItem);
+                this.history.unshift({ ...completedItem });
+
+                this.emit('transfer:completed', completedItem);
+                this.emit('transfer:updated', Array.from(this.activeTransfers.values()));
+                this._checkBatchComplete();
+              } else {
+                transfer.progress = Math.min(99, Math.round((transferred / size) * 100));
+                transfer.speedBps = currentSpeed;
+                transfer.etaSeconds = Math.max(1, Math.ceil((size - transferred) / currentSpeed));
+                this.emit('transfer:updated', Array.from(this.activeTransfers.values()));
+              }
+            }, tickMs);
+          });
+        },
+
+        cancelTransfer(id) {
+          const tx = this.activeTransfers.get(id);
+          if (!tx || tx.status !== 'uploading') return;
+
+          clearInterval(tx.timer);
+          tx.status = 'cancelled';
+          this.history.unshift({
+            id: tx.id,
+            name: tx.name,
+            size: tx.size,
+            ext: tx.ext,
+            category: tx.category,
+            timestamp: Utils.formatTime(),
+            device: tx.device,
+            status: 'cancelled'
+          });
+
+          this.activeTransfers.delete(id);
+          this.emit('transfer:cancelled', tx);
+          this.emit('transfer:updated', Array.from(this.activeTransfers.values()));
+          this._checkBatchComplete();
+        },
+
+        removeReceivedFile(id) {
+          const idx = this.receivedFiles.findIndex(f => f.id === id);
+          if (idx !== -1) {
+            const [removed] = this.receivedFiles.splice(idx, 1);
+            if (removed.blobUrl) URL.revokeObjectURL(removed.blobUrl);
+            this.emit('received:changed', this.receivedFiles);
+          }
+        },
+
+        clearHistory() {
+          this.history = [];
+          this.emit('history:changed', this.history);
+        },
+
+        _checkBatchComplete() {
+          const stillUploading = Array.from(this.activeTransfers.values()).some(t => t.status === 'uploading');
+          if (!stillUploading) {
+            SessionManager.state.connectionState = SessionManager.state.connectedDevice ? 'completed' : 'waiting';
+            this.emit('batch:finished');
+          }
+        }
+      };
+
+      /* ======================================================================
+         MODULE 4: UIController
+         Manages DOM rendering, state transitions, theme, mobile view, toasts.
+         ====================================================================== */
+      const UIController = {
+        mobileSelectedFiles: [],
+
+        init() {
+          this.cacheDOM();
+          this.bindEvents();
+          this.bindAdapterEvents();
+
+          // Initialize session & apply saved preferences
+          SessionManager.init();
+          this.applyTheme(SessionManager.state.settings.theme);
+          this.syncSettingsUI();
+          this.renderQR();
+          this.setViewMode(SessionManager.state.mode);
+          this.updateConnectionUI();
+          this.renderReceivedFiles();
+          this.renderHistory();
+        },
+
+        cacheDOM() {
+          this.el = {
+            desktopNavbar: document.getElementById('desktop-navbar'),
+            desktopView: document.getElementById('desktop-view'),
+            mobileView: document.getElementById('mobile-view'),
+
+            // Nav
+            navStatusDot: document.getElementById('nav-status-dot'),
+            navStatusLabel: document.getElementById('nav-status-label'),
+            navConnectionText: document.getElementById('nav-connection-text'),
+            btnModeDesktop: document.getElementById('btn-mode-desktop'),
+            btnModeMobile: document.getElementById('btn-mode-mobile'),
+            btnOpenSettings: document.getElementById('btn-open-settings'),
+            btnThemeToggle: document.getElementById('btn-theme-toggle'),
+            iconSun: document.getElementById('icon-sun'),
+            iconMoon: document.getElementById('icon-moon'),
+
+            // Desktop QR Panel
+            qrMainPanel: document.getElementById('qr-main-panel'),
+            qrCodeMount: document.getElementById('qr-code-mount'),
+            qrScanline: document.getElementById('qr-scanline'),
+            roomIdDisplay: document.getElementById('room-id-display'),
+            desktopDeviceName: document.getElementById('desktop-device-name-display'),
+            desktopMaxSize: document.getElementById('desktop-max-size-label'),
+            btnCopyRoom: document.getElementById('btn-copy-room'),
+            btnRefreshQr: document.getElementById('btn-refresh-qr'),
+            mainStatusDot: document.getElementById('main-status-dot'),
+            mainStatusText: document.getElementById('main-status-text'),
+            btnEndSession: document.getElementById('btn-end-session'),
+
+            // Demo Controls
+            btnSimPair: document.getElementById('btn-sim-pair'),
+            btnSimIncoming: document.getElementById('btn-sim-incoming'),
+            btnSimOpenMobile: document.getElementById('btn-sim-open-mobile'),
+
+            // Active Transfers
+            activeTransfersSection: document.getElementById('active-transfers-section'),
+            activeTransferCount: document.getElementById('active-transfer-count'),
+            activeTransferSummary: document.getElementById('active-transfer-summary'),
+            activeTransfersList: document.getElementById('active-transfers-list'),
+
+            // Received & History
+            tabReceived: document.getElementById('tab-received'),
+            tabHistory: document.getElementById('tab-history'),
+            panelReceived: document.getElementById('panel-received'),
+            panelHistory: document.getElementById('panel-history'),
+            receivedCountBadge: document.getElementById('received-count-badge'),
+            historyCountBadge: document.getElementById('history-count-badge'),
+            receivedFilesList: document.getElementById('received-files-list'),
+            receivedEmptyState: document.getElementById('received-empty-state'),
+            historyList: document.getElementById('history-list'),
+            historyEmptyState: document.getElementById('history-empty-state'),
+            btnClearHistory: document.getElementById('btn-clear-history'),
+
+            // Mobile View
+            btnMobileBackDesktop: document.getElementById('btn-mobile-back-desktop'),
+            mobileTargetComputer: document.getElementById('mobile-target-computer'),
+            mobileRoomId: document.getElementById('mobile-room-id'),
+            mobileMaxSize: document.getElementById('mobile-max-size-label'),
+            mobileDropzone: document.getElementById('mobile-dropzone'),
+            mobileFileInput: document.getElementById('mobile-file-input'),
+            btnMobileSelectFiles: document.getElementById('btn-mobile-select-files'),
+            mobileSelectedWrapper: document.getElementById('mobile-selected-wrapper'),
+            mobileSelectedCount: document.getElementById('mobile-selected-count'),
+            mobileSelectedTotalSize: document.getElementById('mobile-selected-total-size'),
+            mobileSelectedList: document.getElementById('mobile-selected-list'),
+            btnMobileSend: document.getElementById('btn-mobile-send'),
+            mobileStateSelect: document.getElementById('mobile-state-select'),
+            mobileStateUploading: document.getElementById('mobile-state-uploading'),
+            mobileUploadMeta: document.getElementById('mobile-upload-meta'),
+            mobileUploadList: document.getElementById('mobile-upload-list'),
+            btnMobileCancelUpload: document.getElementById('btn-mobile-cancel-upload'),
+            mobileStateCompleted: document.getElementById('mobile-state-completed'),
+            mobileCompletedSummary: document.getElementById('mobile-completed-summary'),
+            btnMobileSendMore: document.getElementById('btn-mobile-send-more'),
+            btnMobileViewDesktop: document.getElementById('btn-mobile-view-desktop'),
+
+            // Settings Modal
+            settingsModal: document.getElementById('settings-modal'),
+            btnCloseSettings: document.getElementById('btn-close-settings'),
+            btnSaveSettings: document.getElementById('btn-save-settings'),
+            settingDeviceName: document.getElementById('setting-device-name'),
+            settingMaxSize: document.getElementById('setting-max-size'),
+            settingAutoDownload: document.getElementById('setting-auto-download'),
+            settingNotifications: document.getElementById('setting-notifications'),
+            settingWsUrl: document.getElementById('setting-ws-url'),
+
+            // Toasts
+            toastContainer: document.getElementById('toast-container')
+          };
+        },
+
+        bindEvents() {
+          // Theme Toggle
+          this.el.btnThemeToggle.addEventListener('click', () => {
+            const next = SessionManager.state.settings.theme === 'dark' ? 'light' : 'dark';
+            SessionManager.saveSettings({ theme: next });
+            this.applyTheme(next);
+          });
+
+          // View Switcher
+          this.el.btnModeDesktop.addEventListener('click', () => this.setViewMode('desktop'));
+          this.el.btnModeMobile.addEventListener('click', () => this.setViewMode('mobile'));
+          this.el.btnSimOpenMobile.addEventListener('click', () => this.setViewMode('mobile'));
+          this.el.btnMobileBackDesktop.addEventListener('click', () => this.setViewMode('desktop'));
+          this.el.btnMobileViewDesktop.addEventListener('click', () => this.setViewMode('desktop'));
+
+          // Copy Room ID
+          this.el.btnCopyRoom.addEventListener('click', () => {
+            const ok = Utils.copyToClipboard(SessionManager.state.roomId);
+            this.showToast(ok ? `Copied ${SessionManager.state.roomId}` : 'Unable to copy Room ID', ok ? 'success' : 'error');
+          });
+
+          // Refresh QR
+          this.el.btnRefreshQr.addEventListener('click', () => {
+            SessionManager.refreshRoom();
+            this.renderQR();
+            this.updateConnectionUI();
+            this.showToast(`New session created: ${SessionManager.state.roomId}`, 'info');
+          });
+
+          // End Session
+          this.el.btnEndSession.addEventListener('click', () => {
+            TransferAdapter.endSession();
+            this.showToast('Receiving session ended', 'info');
+          });
+
+          // Demo Simulation Buttons
+          this.el.btnSimPair.addEventListener('click', () => {
+            TransferAdapter.simulateDevicePair('iPhone 15 Pro');
+          });
+
+          this.el.btnSimIncoming.addEventListener('click', () => {
+            const sampleBatch = [
+              { name: 'Product_Keynote_2026.pdf', size: 8.4 * 1024 * 1024, type: 'application/pdf' },
+              { name: 'Studio_Shot_042.png', size: 4.2 * 1024 * 1024, type: 'image/png' },
+              { name: 'Release_Assets_v2.zip', size: 24.8 * 1024 * 1024, type: 'application/zip' }
+            ];
+            TransferAdapter.startTransferBatch(sampleBatch, 'iPhone 15 Pro');
+          });
+
+          // Tabs: Received vs History
+          this.el.tabReceived.addEventListener('click', () => this.switchPanelTab('received'));
+          this.el.tabHistory.addEventListener('click', () => this.switchPanelTab('history'));
+          this.el.btnClearHistory.addEventListener('click', () => {
+            TransferAdapter.clearHistory();
+            this.showToast('Transfer history cleared', 'info');
+          });
+
+          // Settings Modal
+          this.el.btnOpenSettings.addEventListener('click', () => {
+            this.syncSettingsUI();
+            this.el.settingsModal.classList.remove('hidden');
+          });
+          this.el.btnCloseSettings.addEventListener('click', () => {
+            this.el.settingsModal.classList.add('hidden');
+          });
+          this.el.settingsModal.addEventListener('click', (e) => {
+            if (e.target === this.el.settingsModal) this.el.settingsModal.classList.add('hidden');
+          });
+          this.el.btnSaveSettings.addEventListener('click', () => {
+            SessionManager.saveSettings({
+              deviceName: this.el.settingDeviceName.value.trim() || 'Workstation-01',
+              maxFileSize: this.el.settingMaxSize.value,
+              autoDownload: this.el.settingAutoDownload.checked,
+              notifications: this.el.settingNotifications.checked,
+              wsUrl: this.el.settingWsUrl.value.trim()
+            });
+            this.syncSettingsUI();
+            this.el.settingsModal.classList.add('hidden');
+            this.showToast('Settings saved', 'success');
+          });
+
+          // Mobile File Picker & Drag-and-Drop
+          this.el.btnMobileSelectFiles.addEventListener('click', () => this.el.mobileFileInput.click());
+          this.el.mobileFileInput.addEventListener('change', (e) => {
+            this.addMobileFiles(Array.from(e.target.files || []));
+            e.target.value = '';
+          });
+
+          ['dragenter', 'dragover'].forEach(evt => {
+            this.el.mobileDropzone.addEventListener(evt, (e) => {
+              e.preventDefault();
+              this.el.mobileDropzone.classList.add('dropzone-active');
+            });
+          });
+          ['dragleave', 'drop'].forEach(evt => {
+            this.el.mobileDropzone.addEventListener(evt, (e) => {
+              e.preventDefault();
+              this.el.mobileDropzone.classList.remove('dropzone-active');
+            });
+          });
+          this.el.mobileDropzone.addEventListener('drop', (e) => {
+            const files = Array.from(e.dataTransfer.files || []);
+            if (files.length) this.addMobileFiles(files);
+          });
+
+          // Mobile Send / Cancel / Send More
+          this.el.btnMobileSend.addEventListener('click', () => {
+            if (!this.mobileSelectedFiles.length) return;
+            this.setMobileStep('uploading');
+            TransferAdapter.startTransferBatch(this.mobileSelectedFiles, 'Smartphone (Mobile Web)');
+          });
+
+          this.el.btnMobileCancelUpload.addEventListener('click', () => {
+            TransferAdapter.activeTransfers.forEach((_, id) => TransferAdapter.cancelTransfer(id));
+            this.setMobileStep('select');
+            this.showToast('Upload cancelled', 'info');
+          });
+
+          this.el.btnMobileSendMore.addEventListener('click', () => {
+            this.mobileSelectedFiles = [];
+            this.renderMobileSelectedFiles();
+            this.setMobileStep('select');
+          });
+        },
+
+        bindAdapterEvents() {
+          TransferAdapter.on('device:paired', ({ deviceName }) => {
+            this.updateConnectionUI();
+            this.showToast(`Connected to ${deviceName}`, 'success');
+          });
+
+          TransferAdapter.on('session:ended', () => {
+            this.updateConnectionUI();
+            this.renderActiveTransfers([]);
+          });
+
+          TransferAdapter.on('state:changed', () => {
+            this.updateConnectionUI();
+          });
+
+          TransferAdapter.on('transfer:updated', (transfers) => {
+            this.renderActiveTransfers(transfers);
+            if (SessionManager.state.mode === 'mobile') {
+              this.renderMobileUploadProgress(transfers);
+            }
+          });
+
+          TransferAdapter.on('transfer:completed', (file) => {
+            this.renderReceivedFiles();
+            this.renderHistory();
+            this.showToast(`Received ${file.name}`, 'success');
+
+            if (SessionManager.state.settings.autoDownload && SessionManager.state.mode === 'desktop') {
+              this.triggerDownload(file);
+            }
+          });
+
+          TransferAdapter.on('transfer:cancelled', (tx) => {
+            this.renderHistory();
+            this.showToast(`Cancelled ${tx.name}`, 'info');
+          });
+
+          TransferAdapter.on('batch:finished', () => {
+            this.updateConnectionUI();
+            if (SessionManager.state.mode === 'mobile' && this.mobileSelectedFiles.length > 0) {
+              const count = this.mobileSelectedFiles.length;
+              this.el.mobileCompletedSummary.textContent =
+                `${count} ${count === 1 ? 'file' : 'files'} delivered to ${SessionManager.state.settings.deviceName}.`;
+              this.setMobileStep('completed');
+            }
+          });
+
+          TransferAdapter.on('received:changed', () => this.renderReceivedFiles());
+          TransferAdapter.on('history:changed', () => this.renderHistory());
+        },
+
+        applyTheme(theme) {
+          document.documentElement.setAttribute('data-theme', theme);
+          this.el.iconSun.classList.toggle('hidden', theme === 'light');
+          this.el.iconMoon.classList.toggle('hidden', theme === 'dark');
+        },
+
+        syncSettingsUI() {
+          const s = SessionManager.state.settings;
+          this.el.desktopDeviceName.textContent = s.deviceName;
+          this.el.mobileTargetComputer.textContent = s.deviceName;
+          this.el.desktopMaxSize.textContent = `Max ${s.maxFileSize} per file`;
+          this.el.mobileMaxSize.textContent = `Max ${s.maxFileSize} per file • Multiple selection supported`;
+
+          this.el.settingDeviceName.value = s.deviceName;
+          this.el.settingMaxSize.value = s.maxFileSize;
+          this.el.settingAutoDownload.checked = s.autoDownload;
+          this.el.settingNotifications.checked = s.notifications;
+          this.el.settingWsUrl.value = s.wsUrl;
+        },
+
+        renderQR() {
+          const roomId = SessionManager.state.roomId;
+          this.el.roomIdDisplay.textContent = roomId;
+          this.el.mobileRoomId.textContent = roomId;
+          QRService.render(this.el.qrCodeMount, SessionManager.getMobileConnectUrl());
+        },
+
+        setViewMode(mode) {
+          SessionManager.state.mode = mode;
+          const isMobile = mode === 'mobile';
+
+          this.el.desktopView.classList.toggle('hidden', isMobile);
+          this.el.mobileView.classList.toggle('hidden', !isMobile);
+
+          // Update nav switcher active styles
+          this.el.btnModeDesktop.className = isMobile
+            ? 'px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            : 'px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm';
+
+          this.el.btnModeMobile.className = isMobile
+            ? 'px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm'
+            : 'px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
+        },
+
+        updateConnectionUI() {
+          const { connectionState, connectedDevice } = SessionManager.state;
+
+          const config = {
+            waiting: {
+              dot: 'bg-cyan-400',
+              pill: 'Waiting',
+              text: 'Waiting for device...',
+              panelClass: 'qr-panel-waiting',
+              showScanline: true,
+              showEnd: false
+            },
+            connected: {
+              dot: 'bg-emerald-400',
+              pill: 'Connected',
+              text: `Connected: ${connectedDevice || 'Smartphone'}`,
+              panelClass: 'qr-panel-connected',
+              showScanline: false,
+              showEnd: true
+            },
+            uploading: {
+              dot: 'bg-blue-400',
+              pill: 'Receiving',
+              text: `Receiving from ${connectedDevice || 'Smartphone'}...`,
+              panelClass: 'qr-panel-connected',
+              showScanline: false,
+              showEnd: true
+            },
+            completed: {
+              dot: 'bg-emerald-400',
+              pill: 'Completed',
+              text: `Connected: ${connectedDevice || 'Smartphone'} • Ready`,
+              panelClass: 'qr-panel-connected',
+              showScanline: false,
+              showEnd: true
+            }
+          }[connectionState];
+
+          this.el.navStatusDot.className = `pulse-dot ${config.dot}`;
+          this.el.mainStatusDot.className = `pulse-dot ${config.dot}`;
+          this.el.navStatusLabel.textContent = config.pill;
+          this.el.navConnectionText.textContent = config.text;
+          this.el.mainStatusText.textContent = config.text;
+
+          this.el.qrMainPanel.classList.remove('qr-panel-waiting', 'qr-panel-connected');
+          this.el.qrMainPanel.classList.add(config.panelClass);
+          this.el.qrScanline.classList.toggle('hidden', !config.showScanline);
+          this.el.btnEndSession.classList.toggle('hidden', !config.showEnd);
+        },
+
+        renderActiveTransfers(transfers) {
+          if (!transfers || transfers.length === 0) {
+            this.el.activeTransfersSection.classList.add('hidden');
+            return;
+          }
+
+          this.el.activeTransfersSection.classList.remove('hidden');
+          const activeCount = transfers.filter(t => t.status === 'uploading').length;
+          this.el.activeTransferCount.textContent = transfers.length;
+          this.el.activeTransferSummary.textContent = activeCount > 0 ? `${activeCount} in progress` : 'All completed';
+
+          this.el.activeTransfersList.innerHTML = transfers.map(tx => {
+            const badge = Utils.getCategoryBadge(tx.category);
+            const isDone = tx.status === 'completed';
+            const speedText = isDone ? 'Done' : `${Utils.formatBytes(tx.speedBps)}/s • ${tx.etaSeconds}s left`;
+
+            return `
+              <div class="p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${badge.color}">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${badge.icon}</svg>
+                    </div>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium truncate">${this._escape(tx.name)}</p>
+                      <p class="text-[11px] font-mono-tech text-[var(--text-muted)]">${tx.ext} • ${Utils.formatBytes(tx.size)}</p>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-3 shrink-0">
+                    <span class="text-xs font-mono-tech ${isDone ? 'text-emerald-400' : 'text-[var(--text-secondary)]'}">${tx.progress}%</span>
+                    ${isDone
+                      ? `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">Completed</span>`
+                      : `<button type="button" data-cancel-tx="${tx.id}" class="text-xs text-[var(--text-muted)] hover:text-rose-400 transition-colors">Cancel</button>`
+                    }
+                  </div>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="w-full h-1.5 rounded-full bg-black/25 overflow-hidden">
+                    <div class="progress-fill h-full rounded-full ${isDone ? 'bg-emerald-400' : 'bg-gradient-to-r from-cyan-400 to-blue-500'}" style="width: ${tx.progress}%"></div>
+                  </div>
+                  <div class="flex justify-between text-[11px] font-mono-tech text-[var(--text-muted)]">
+                    <span>${isDone ? 'Saved to Received Files' : 'Transferring...'}</span>
+                    <span>${speedText}</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          // Bind cancel buttons
+          this.el.activeTransfersList.querySelectorAll('[data-cancel-tx]').forEach(btn => {
+            btn.addEventListener('click', () => TransferAdapter.cancelTransfer(btn.getAttribute('data-cancel-tx')));
+          });
+        },
+
+        renderReceivedFiles() {
+          const files = TransferAdapter.receivedFiles;
+          this.el.receivedCountBadge.textContent = files.length;
+          this.el.receivedEmptyState.classList.toggle('hidden', files.length > 0);
+
+          this.el.receivedFilesList.innerHTML = files.map(file => {
+            const badge = Utils.getCategoryBadge(file.category);
+            const thumb = file.isImagePreview && file.blobUrl
+              ? `<img src="${file.blobUrl}" alt="" class="w-10 h-10 rounded-lg object-cover border border-[var(--border-subtle)] shrink-0" />`
+              : `<div class="w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${badge.color}">
+                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${badge.icon}</svg>
+                 </div>`;
+
+            return `
+              <div class="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  ${thumb}
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium truncate">${this._escape(file.name)}</p>
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono-tech text-[var(--text-muted)]">
+                      <span class="px-1.5 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">${file.ext}</span>
+                      <span>${Utils.formatBytes(file.size)}</span>
+                      <span>•</span>
+                      <span>${file.timestamp}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" data-download-id="${file.id}" class="btn-subtle px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span class="hidden sm:inline">Download</span>
+                  </button>
+                  <button type="button" data-remove-id="${file.id}" title="Remove" class="btn-subtle p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-400">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          this.el.receivedFilesList.querySelectorAll('[data-download-id]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const file = TransferAdapter.receivedFiles.find(f => f.id === btn.getAttribute('data-download-id'));
+              if (file) this.triggerDownload(file);
+            });
+          });
+
+          this.el.receivedFilesList.querySelectorAll('[data-remove-id]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              TransferAdapter.removeReceivedFile(btn.getAttribute('data-remove-id'));
+            });
+          });
+        },
+
+        renderHistory() {
+          const items = TransferAdapter.history;
+          this.el.historyCountBadge.textContent = items.length;
+          this.el.historyEmptyState.classList.toggle('hidden', items.length > 0);
+
+          this.el.historyList.innerHTML = items.map(item => `
+            <div class="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs">
+              <div class="min-w-0">
+                <p class="font-medium text-[var(--text-primary)] truncate">${this._escape(item.name)}</p>
+                <p class="text-[11px] font-mono-tech text-[var(--text-muted)]">
+                  ${Utils.formatBytes(item.size)} • From ${this._escape(item.device)} • ${item.timestamp}
+                </p>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10px] font-medium shrink-0 ${
+                item.status === 'completed'
+                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
+                  : 'bg-rose-500/15 text-rose-400 border border-rose-500/25'
+              }">
+                ${item.status === 'completed' ? 'Completed' : 'Cancelled'}
+              </span>
+            </div>
+          `).join('');
+        },
+
+        switchPanelTab(tab) {
+          const isReceived = tab === 'received';
+          this.el.panelReceived.classList.toggle('hidden', !isReceived);
+          this.el.panelHistory.classList.toggle('hidden', isReceived);
+          this.el.btnClearHistory.classList.toggle('hidden', isReceived || TransferAdapter.history.length === 0);
+
+          this.el.tabReceived.className = isReceived
+            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] transition-colors inline-flex items-center gap-2'
+            : 'px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent transition-colors inline-flex items-center gap-2';
+
+          this.el.tabHistory.className = !isReceived
+            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] transition-colors inline-flex items-center gap-2'
+            : 'px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent transition-colors inline-flex items-center gap-2';
+        },
+
+        /* --- Mobile Interface Helpers --- */
+        addMobileFiles(files) {
+          this.mobileSelectedFiles.push(...files);
+          this.renderMobileSelectedFiles();
+        },
+
+        renderMobileSelectedFiles() {
+          const list = this.mobileSelectedFiles;
+          this.el.mobileSelectedWrapper.classList.toggle('hidden', list.length === 0);
+          this.el.btnMobileSend.disabled = list.length === 0;
+          this.el.mobileSelectedCount.textContent = list.length;
+
+          const totalBytes = list.reduce((sum, f) => sum + f.size, 0);
+          this.el.mobileSelectedTotalSize.textContent = Utils.formatBytes(totalBytes);
+
+          this.el.mobileSelectedList.innerHTML = list.map((file, index) => {
+            const cat = Utils.getFileCategory(file.name, file.type);
+            const badge = Utils.getCategoryBadge(cat);
+            return `
+              <div class="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-8 h-8 rounded-md border flex items-center justify-center shrink-0 ${badge.color}">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${badge.icon}</svg>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-medium truncate">${this._escape(file.name)}</p>
+                    <p class="text-[10px] font-mono-tech text-[var(--text-muted)]">${Utils.formatBytes(file.size)}</p>
+                  </div>
+                </div>
+                <button type="button" data-remove-mobile-idx="${index}" class="p-1 text-[var(--text-muted)] hover:text-rose-400">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            `;
+          }).join('');
+
+          this.el.mobileSelectedList.querySelectorAll('[data-remove-mobile-idx]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const idx = Number(btn.getAttribute('data-remove-mobile-idx'));
+              this.mobileSelectedFiles.splice(idx, 1);
+              this.renderMobileSelectedFiles();
+            });
+          });
+        },
+
+        renderMobileUploadProgress(transfers) {
+          const active = transfers.filter(t => t.status === 'uploading');
+          if (active.length) {
+            const totalSpeed = active.reduce((s, t) => s + t.speedBps, 0);
+            const maxEta = Math.max(...active.map(t => t.etaSeconds));
+            this.el.mobileUploadMeta.textContent = `${Utils.formatBytes(totalSpeed)}/s • ~${maxEta}s remaining`;
+          }
+
+          this.el.mobileUploadList.innerHTML = transfers.map(tx => `
+            <div class="space-y-1.5">
+              <div class="flex justify-between text-xs">
+                <span class="truncate max-w-[200px] font-medium">${this._escape(tx.name)}</span>
+                <span class="font-mono-tech text-[var(--text-secondary)]">${tx.progress}%</span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-black/25 overflow-hidden">
+                <div class="progress-fill h-full rounded-full ${tx.status === 'completed' ? 'bg-emerald-400' : 'bg-cyan-400'}" style="width: ${tx.progress}%"></div>
+              </div>
+            </div>
+          `).join('');
+        },
+
+        setMobileStep(step) {
+          this.el.mobileStateSelect.classList.toggle('hidden', step !== 'select');
+          this.el.mobileStateUploading.classList.toggle('hidden', step !== 'uploading');
+          this.el.mobileStateCompleted.classList.toggle('hidden', step !== 'completed');
+        },
+
+        triggerDownload(file) {
+          if (!file.blobUrl) return;
+          const a = document.createElement('a');
+          a.href = file.blobUrl;
+          a.download = file.name;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        },
+
+        showToast(message, type = 'info') {
+          if (!SessionManager.state.settings.notifications) return;
+
+          const colors = {
+            success: 'border-emerald-500/35 text-emerald-400',
+            error: 'border-rose-500/35 text-rose-400',
+            info: 'border-cyan-500/35 text-cyan-400'
+          };
+
+          const toast = document.createElement('div');
+          toast.className = `toast-enter pointer-events-auto surface-card px-3.5 py-2.5 rounded-lg border text-xs font-medium flex items-center gap-2.5 shadow-xl ${colors[type] || colors.info}`;
+          toast.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-current shrink-0"></span><span class="text-[var(--text-primary)]">${this._escape(message)}</span>`;
+
+          this.el.toastContainer.appendChild(toast);
+          setTimeout(() => {
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateY(6px)';
+            toast.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+            setTimeout(() => toast.remove(), 220);
+          }, 3000);
+        },
+
+        _escape(str) {
+          const div = document.createElement('div');
+          div.textContent = str;
+          return div.innerHTML;
+        }
+      };
+
+      // Boot application when DOM is ready
+      window.addEventListener('DOMContentLoaded', () => UIController.init());
+    })();
+  </script>
+</body>
+</html>
